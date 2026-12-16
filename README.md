@@ -1,81 +1,66 @@
-# Forza Horizon 6 - Gaming Services Updater
+# Gaming Services Updater for Forza Horizon 6
 
-A one-click tool that updates **Microsoft Gaming Services** to the version required by **Forza Horizon 6** on PC (Xbox app and Steam).
+[Download the Windows x64 release](https://github.com/harkis123/Forza-Horizon-6-Gaming-Services-Auto-Updater/releases/latest) · [Microsoft Store](https://apps.microsoft.com/detail/9mwpm2cqnlhn)
 
-## The problem
+Double-click **Update-GamingServices.exe** to check Microsoft Gaming Services for the current Windows account. The window shows the installed version, minimum version, WinGet availability and permissions. Opening it does not install anything.
 
-When you try to launch Forza Horizon 6, you may see this error:
+1. If your version meets the target, close the window.
+2. Select **Update now** to request an update. Approve Windows elevation if prompted. Updating accepts the WinGet source and package agreements for the selected Store package.
+3. If the version is still too old, use **Open Store**, select **Get** or **Update**, then **Check only** to verify the result.
 
-> *Forza Horizon 6 must be run with a later version of Gaming Services.*
-> *It has been detected that your system is running an older version.*
+The default target is **36.113.2002**, carried over from this project's earlier release. Set your own minimum if your game requests a different version. The check covers the package version only. The utility is independent of Microsoft and the Forza team.
 
-The game requires Gaming Services version **36.113.2002 or newer**. Microsoft's official fix tells you to open the Microsoft Store, click *Library*, then *Get updates*, find Gaming Services in a long list, and click Update. Many users either don't know how to do this or can't find the right button.
+## What happens during an update
 
-This tool does it for you.
+The updater uses WinGet to upgrade an installed package or install a missing one from the Microsoft Store. If the measured version is still too low, it requests a **Store-wide** app update scan. This may update other Store apps. It checks every two seconds for up to a minute and stops as soon as the target is met. If Windows rejects the scan, it skips the wait. Store availability and management policies may limit these methods.
 
-## How to use it (for players)
+WinGet code `0x8A15002B` means [no applicable update](https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md). Even after a successful command, the updater rechecks the installed version. Failed queries are reported separately. Use the same Windows account for elevation when possible. The parent checks its own account again.
 
-1. Go to the [**Releases**](../../releases/latest) page.
-2. Download `Update-GamingServices.exe`.
-3. Double-click it.
-4. Click **Yes** when Windows asks for permission (UAC prompt).
-5. Wait until you see *"You are ready to play Forza Horizon 6"*.
-6. Press any key to close the window.
-7. Launch Forza Horizon 6.
+## Command line
 
-That's it. No installation, no settings, no PowerShell knowledge needed.
-
-## How it works
-
-The tool tries three methods, in order, and stops at the first one that succeeds:
-
-1. **winget** with the `msstore` source — fast and fully silent.
-2. **Microsoft Store update scan** triggered via WMI — fallback when winget isn't available.
-3. **Microsoft Store page** opened directly — last resort, you click *Update* yourself.
-
-Everything is logged to `%TEMP%\GamingServicesUpdate.log` for troubleshooting.
-
-## Requirements
-
-- Windows 10 (1809 or newer) or Windows 11
-- An internet connection
-- Microsoft Store available (not blocked by your organization)
-
-## For IT admins / unattended deployment
-
-The same `.exe` (or the raw `.ps1`) works in Intune, GPO, and SCCM:
-
-```
-Update-GamingServices.exe -NoElevate -NoPause
-```
-
-| Parameter | Default | Description |
-|---|---|---|
-| `-MinimumVersion` | `36.113.2002` | Required version |
-| `-NoElevate` | off | Skip UAC self-elevation (use when already SYSTEM) |
-| `-NoPause` | off | Don't wait for keypress on exit |
-| `-LogPath` | `%TEMP%\GamingServicesUpdate.log` | Log file location |
-
-Exit codes: `0` = success, `1` = update failed, `2` = no admin rights.
-
-## For developers
-
-### Build the `.exe` locally
+Windows 10 or 11 x64 with Windows PowerShell 5.1 and Appx support. Use the player's account. A SYSTEM job checks a different account. The EXE is unsigned. Compare its SHA256 with the release checksum or build from source.
 
 ```powershell
+# Read-only diagnostic with console output
+.\Update-GamingServices.ps1 -CheckOnly
+
+# Read-only executable for automation
+$p = Start-Process .\Update-GamingServices.exe -ArgumentList '-CheckOnly','-NoPause' -Wait -PassThru
+$p.ExitCode
+
+# Unattended update in an already elevated session
+.\Update-GamingServices.ps1 -NoPause -NoElevate -WaitSeconds 90
+```
+
+| Option | Behaviour |
+| --- | --- |
+| `-Gui` | Show the desktop window. Default for the EXE without automation flags. |
+| `-CheckOnly` | No updates, elevation or file log. Add `-NoPause` for a headless EXE. |
+| `-NoPause` | No prompts for input or Store windows. Combine with `-NoElevate` to suppress UAC. |
+| `-NoElevate` | Return 2 when the update needs privileges. |
+| `-MinimumVersion` | Version target, default `36.113.2002`. |
+| `-WaitSeconds` | Store scan wait limit, 0 to 3600, default 60. |
+| `-LogPath` | Update log, default `%TEMP%\GamingServicesUpdate.log`. |
+| `-ProductId`, `-PackageName` | Matching Store ID and package, default `9MWPM2CQNLHN` and `Microsoft.GamingServices`. |
+
+| Exit | Result |
+| --- | --- |
+| 0 | Version verified |
+| 1 | Missing or below minimum |
+| 2 | Elevation required, failed or cancelled |
+| 3 | Package verification failed |
+
+## Build and test
+
+In Windows PowerShell 5.1, run the following from the project directory.
+
+```powershell
+.\tests\updater.tests.ps1
 .\build.ps1
+.\tests\smoke.ps1
 ```
 
-This installs the [PS2EXE](https://github.com/MScholtes/PS2EXE) module and compiles `Update-GamingServices.ps1` into `Update-GamingServices.exe` with an embedded admin manifest.
-
-### Build via GitHub Actions
-
-Push a tag like `v1.0.0` and the workflow in `.github/workflows/build.yml` compiles the `.exe` on a Windows runner and attaches it to a GitHub release automatically.
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+The build downloads [PS2EXE 1.0.18](https://www.powershellgallery.com/packages/ps2exe/1.0.18), checks its SHA256 and imports it temporarily. To use a local copy, pass `-ModulePath` with the full module manifest path. Tests simulate updates and check the compiled EXE against a deliberately absent package. No real updates run in CI. The tag workflow publishes the tested EXE, script and checksums for `v*` tags.
 
 ## License
 
